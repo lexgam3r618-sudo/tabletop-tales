@@ -15,6 +15,12 @@ button{background:var(--accent);color:#222;cursor:pointer;font-weight:bold;width
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.row input{width:auto;flex:1}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
 .pc{border-left:4px solid var(--accent);padding-left:8px;margin:8px 0}
+.turn{background:#ffffff22;border-left-width:8px}.crit{color:#7dff7d}.fail{color:#ff6b6b}
+#dice{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:#000a;z-index:9;pointer-events:none}
+#dnum{font-size:9rem;font-weight:bold;color:var(--accent);text-shadow:0 0 30px var(--accent)}
+#dnum.spin{animation:sp .25s linear infinite}@keyframes sp{from{transform:rotate(0) scale(.9)}50%{transform:rotate(180deg) scale(1.1)}to{transform:rotate(360deg) scale(.9)}}
+#dnum.pop{animation:pop .4s ease-out}@keyframes pop{from{transform:scale(2.2)}to{transform:scale(1)}}
+#dlbl{font-size:1.4rem;text-align:center}
 .code{font-size:2em;letter-spacing:.2em;color:var(--accent)}
 </style></head><body><div class="wrap">
 <h1>🎲 Tabletop Tales</h1>
@@ -33,17 +39,26 @@ button{background:var(--accent);color:#222;cursor:pointer;font-weight:bold;width
   <div class="panel"><h2>Current scene</h2><p id="scene"></p>
    <div id="dmtools"><textarea id="sceneIn" rows="3" placeholder="Describe the scene..."></textarea>
    <button onclick="send({type:'scene',text:sceneIn.value})">Set scene</button>
-   <button onclick="sceneIn.value=hook()">Random theme hook</button></div></div>
+   <button onclick="sceneIn.value=hook()">Random theme hook</button>
+   <div class="row"><select id="cskill"></select><input id="dc" type="number" value="12" style="width:70px;flex:none" title="DC"><button onclick="callRoll()">Call for roll</button><button onclick="send({type:'clearcall'})">Clear</button></div>
+   <div class="row"><input id="foeN" placeholder="Monster name"><input id="foeH" type="number" placeholder="HP" style="width:70px;flex:none"><button onclick="addFoe()">Add to combat</button></div></div></div>
+  <div id="callbar" class="panel" style="display:none"></div>
+  <div class="panel" id="combatP" style="display:none"><h2>Combat</h2><div id="combat"></div></div>
   <div class="panel"><h2>Table log</h2><div id="log"></div>
    <div class="row"><input id="chat" placeholder="Say something..." onkeydown="if(event.key==='Enter')chatSend()"><button onclick="chatSend()">Send</button></div>
    <div class="row" style="margin-top:8px"><select id="cnt" style="width:60px"><option>1</option><option>2</option><option>3</option><option>4</option></select>
    <select id="sides" style="width:90px"><option>4</option><option>6</option><option>8</option><option>10</option><option>12</option><option selected>20</option><option>100</option></select>
-   <input id="mod" type="number" value="0" style="width:70px;flex:none" title="modifier"><button onclick="rollDice()">Roll</button></div></div>
+   <input id="mod" type="number" value="0" style="width:70px;flex:none" title="modifier">
+   <select id="mode" style="width:130px" title="d20 single roll only"><option value="normal">Normal</option><option value="adv">Advantage</option><option value="dis">Disadvantage</option></select>
+   <label id="secretL" style="display:none"><input type="checkbox" id="secret" style="width:auto"> secret</label>
+   <button onclick="rollDice()">🎲 Roll</button></div>
+   <div class="row"><select id="skill"></select><button onclick="rollSkill()">Roll check</button><button id="initBtn" onclick="send({type:'init'})">Roll initiative</button></div></div>
  </div><div>
   <div class="panel"><h2>Party</h2><div id="party"></div></div>
   <div class="panel" id="sheetPanel"><h2>My character</h2><div id="sheet"></div><button onclick="saveSheet()">Save sheet</button></div>
  </div></div>
 </div></div>
+<div id="dice"><div id="dnum"></div><div id="dlbl"></div></div>
 <script>
 const THEMES={
 fantasy:{n:'⚔️ Medieval Fantasy',bg:'#1f1a2e',panel:'#2f2850',accent:'#f5b83d',classes:['Fighter','Wizard','Rogue','Cleric','Ranger','Paladin'],hooks:['A dragon has been seen circling the old keep.','The king\'s crown has vanished and the tavern is full of suspects.','A map in a dead adventurer\'s pocket points to a lost dwarven vault.']},
@@ -77,7 +92,28 @@ const me=()=>state.players.find(p=>p.id===myId);
 const hook=()=>{const h=THEMES[state.theme].hooks;return h[Math.floor(Math.random()*h.length)];};
 function setTheme(){send({type:'theme',theme:$('theme').value});}
 function chatSend(){if($('chat').value.trim()){send({type:'chat',text:$('chat').value});$('chat').value='';}}
-function rollDice(){send({type:'roll',count:+$('cnt').value,sides:+$('sides').value,mod:+$('mod').value});}
+const SKILLS=[['Athletics','str'],['Acrobatics','dex'],['Sleight of Hand','dex'],['Stealth','dex'],['Arcana','int'],['History','int'],['Investigation','int'],['Nature','int'],['Religion','int'],['Animal Handling','wis'],['Insight','wis'],['Medicine','wis'],['Perception','wis'],['Survival','wis'],['Deception','cha'],['Intimidation','cha'],['Performance','cha'],['Persuasion','cha'],['Strength save','str'],['Dexterity save','dex'],['Constitution save','con'],['Wisdom save','wis']];
+['skill','cskill'].forEach(id=>SKILLS.forEach((s,i)=>$(id).add(new Option(s[0]+' ('+s[1].toUpperCase()+')',i))));
+const fm=v=>{const m=Math.floor(((+v||10)-10)/2);return (m>=0?'+':'')+m;};
+function rollDice(){send({type:'roll',count:+$('cnt').value,sides:+$('sides').value,mod:+$('mod').value,mode:$('mode').value,secret:$('secret').checked});}
+function rollSkill(){const s=SKILLS[$('skill').value];send({type:'roll',stat:s[1],label:s[0],mode:$('mode').value,secret:$('secret').checked});}
+function callRoll(){const s=SKILLS[$('cskill').value];send({type:'call',label:s[0],stat:s[1],dc:+$('dc').value});}
+function answerCall(){const c=state.call;send({type:'roll',stat:c.stat,label:c.label,mode:$('mode').value,answerCall:true});}
+function addFoe(){send({type:'addfoe',name:$('foeN').value,hp:+$('foeH').value});$('foeN').value='';}
+let seen=null,dtimer=null;
+function animate(r){
+  const o=$('dice'),n=$('dnum'),l=$('dlbl');clearInterval(dtimer);
+  o.style.display='flex';n.className='spin';n.style.color='';l.textContent=r.who+' rolls '+(r.label||r.n+'d'+r.sides)+'...';
+  dtimer=setInterval(()=>n.textContent=1+Math.floor(Math.random()*r.sides),70);
+  setTimeout(()=>{clearInterval(dtimer);n.className='pop';n.textContent=r.total;n.className='pop '+r.crit;
+    l.innerHTML=esc(r.who)+(r.label?' - '+esc(r.label):'')+'<br>['+r.rolls.join(', ')+']'+(r.bonus?(r.bonus>0?' +':' ')+r.bonus:'')+(r.mode!=='normal'?' ('+(r.mode==='adv'?'advantage':'disadvantage')+')':'')+(r.crit==='crit'?'<br>NATURAL 20!':r.crit==='fail'?'<br>Natural 1...':'')+(r.dc!==null?'<br>DC '+r.dc+': '+(r.pass?'SUCCESS':'FAIL'):'');},900);
+  setTimeout(()=>{o.style.display='none';},3000);
+}
+function renderCall(){const c=state.call,dm=me().role==='dm',el=$('callbar');if(!c){el.style.display='none';return;}el.style.display='block';
+  const done=c.done.map(id=>(state.players.find(p=>p.id===id)||{}).name).filter(Boolean);
+  el.innerHTML=`<h3>📣 DM calls for ${esc(c.label)} (${c.stat.toUpperCase()}), DC ${c.dc}</h3>`+(dm?`Rolled: ${esc(done.join(', ')||'nobody yet')}`:(c.done.includes(myId)?'You rolled.':`<button onclick="answerCall()">Roll it</button>`));}
+function renderCombat(){const c=state.combat,dm=me().role==='dm';$('combatP').style.display=c?'block':'none';if(!c)return;
+  $('combat').innerHTML=`<b>Round ${c.round}</b>`+c.list.map((x,i)=>`<div class="pc ${i===c.turn?'turn':''}">${i===c.turn?'▶ ':''}<b>${esc(x.name)}</b> (init ${x.init})${x.foe?` HP ${x.hp}/${x.maxhp}`:''}`+(dm?(x.foe?[-5,-1,1,5].map(d=>` <button onclick="send({type:'foehp',id:'${x.id}',delta:${d}})">${d>0?'+':''}${d}</button>`).join(''):'')+` <button onclick="send({type:'remove',id:'${x.id}'})">✕</button>`:'')+`</div>`).join('')+(dm?`<button onclick="send({type:'next'})">Next turn</button> <button onclick="send({type:'endcombat'})">End combat</button>`:'');}
 function saveSheet(){const s={};['cls','hp','maxhp','ac','str','dex','con','int','wis','cha','notes'].forEach(k=>s[k]=$('f_'+k).value);send({type:'sheet',sheet:s});}
 let sheetBuilt=false;
 function render(){
@@ -88,13 +124,16 @@ function render(){
   $('themeinfo').innerHTML='Suggested classes: '+t.classes.map(esc).join(', ');
   $('scene').textContent=state.scene;$('dmtools').style.display=dm?'block':'none';
   $('sheetPanel').style.display=dm?'none':'block';
+  $('secretL').style.display=dm?'inline':'none';$('initBtn').style.display=dm?'none':'inline';
+  if(!seen)seen=new Set(state.log.map(l=>l.id));else{const fr=state.log.filter(l=>l.r&&!seen.has(l.id));if(fr.length)animate(fr[fr.length-1].r);state.log.forEach(l=>seen.add(l.id));}
+  renderCall();renderCombat();
   const lg=$('log'),atBottom=lg.scrollTop+lg.clientHeight>=lg.scrollHeight-30;
   lg.innerHTML=state.log.map(l=>`<div class="${l.kind}">${esc(l.text)}</div>`).join('');
   if(atBottom)lg.scrollTop=lg.scrollHeight;
   $('party').innerHTML=state.players.map(p=>{
     if(p.role==='dm')return `<div class="pc"><b>${esc(p.name)}</b> 👑 Dungeon Master</div>`;
     const s=p.sheet;
-    return `<div class="pc"><b>${esc(p.name)}</b> — ${esc(s.cls||'no class')}<br>HP ${s.hp}/${s.maxhp} · AC ${s.ac}<br>STR ${s.str} DEX ${s.dex} CON ${s.con} INT ${s.int} WIS ${s.wis} CHA ${s.cha}`+
+    return `<div class="pc"><b>${esc(p.name)}</b> — ${esc(s.cls||'no class')}<br>HP ${s.hp}/${s.maxhp} · AC ${s.ac}<br>${['str','dex','con','int','wis','cha'].map(k=>k.toUpperCase()+' '+s[k]+' ('+fm(s[k])+')').join(' ')}`+
     (dm?`<br>`+[-5,-1,1,5].map(d=>`<button onclick="send({type:'hp',id:'${p.id}',hp:${s.hp+d}})">${d>0?'+':''}${d}</button>`).join(' '):'')+`</div>`;}).join('');
   if(!dm&&!sheetBuilt){
     const s=me().sheet;
