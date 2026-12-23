@@ -1,0 +1,109 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tabletop Tales</title>
+<style>
+:root{--bg:#1b1a2e;--panel:#2a2850;--accent:#f5b83d;--text:#f3f0ff}
+*{box-sizing:border-box}body{margin:0;font-family:Georgia,serif;background:var(--bg);color:var(--text);transition:.4s}
+h1,h2,h3{margin:.3em 0;color:var(--accent)}
+.wrap{max-width:1100px;margin:auto;padding:16px}
+.panel{background:var(--panel);border-radius:12px;padding:14px;margin-bottom:12px}
+input,select,textarea,button{font:inherit;padding:8px;border-radius:8px;border:1px solid #0004;margin:3px 0}
+input,select,textarea{background:#fff;color:#222;width:100%}
+button{background:var(--accent);color:#222;cursor:pointer;font-weight:bold;width:auto}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:12px}@media(max-width:800px){.grid{grid-template-columns:1fr}}
+#log{height:300px;overflow:auto;background:#0003;border-radius:8px;padding:8px}
+.roll{color:var(--accent)}.sys{opacity:.6;font-style:italic}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.row input{width:auto;flex:1}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.pc{border-left:4px solid var(--accent);padding-left:8px;margin:8px 0}
+.code{font-size:2em;letter-spacing:.2em;color:var(--accent)}
+</style></head><body><div class="wrap">
+<h1>🎲 Tabletop Tales</h1>
+<div id="lobby" class="panel">
+ <input id="name" placeholder="Your name" maxlength="20">
+ <div class="row"><button onclick="create()">Create room (I'm the DM)</button></div>
+ <h3>or join friends</h3>
+ <div class="row"><input id="code" placeholder="Room code" maxlength="5" style="text-transform:uppercase"><button onclick="join()">Join as player</button></div>
+ <p id="err" style="color:#ff8a8a"></p>
+</div>
+<div id="game" style="display:none">
+ <div class="panel"><div class="row"><div>Room code: <span class="code" id="rcode"></span></div>
+  <div style="margin-left:auto"><label>Theme <select id="theme" onchange="setTheme()"></select></label></div></div>
+  <div id="themeinfo"></div></div>
+ <div class="grid"><div>
+  <div class="panel"><h2>Current scene</h2><p id="scene"></p>
+   <div id="dmtools"><textarea id="sceneIn" rows="3" placeholder="Describe the scene..."></textarea>
+   <button onclick="send({type:'scene',text:sceneIn.value})">Set scene</button>
+   <button onclick="sceneIn.value=hook()">Random theme hook</button></div></div>
+  <div class="panel"><h2>Table log</h2><div id="log"></div>
+   <div class="row"><input id="chat" placeholder="Say something..." onkeydown="if(event.key==='Enter')chatSend()"><button onclick="chatSend()">Send</button></div>
+   <div class="row" style="margin-top:8px"><select id="cnt" style="width:60px"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+   <select id="sides" style="width:90px"><option>4</option><option>6</option><option>8</option><option>10</option><option>12</option><option selected>20</option><option>100</option></select>
+   <input id="mod" type="number" value="0" style="width:70px;flex:none" title="modifier"><button onclick="rollDice()">Roll</button></div></div>
+ </div><div>
+  <div class="panel"><h2>Party</h2><div id="party"></div></div>
+  <div class="panel" id="sheetPanel"><h2>My character</h2><div id="sheet"></div><button onclick="saveSheet()">Save sheet</button></div>
+ </div></div>
+</div></div>
+<script>
+const THEMES={
+fantasy:{n:'⚔️ Medieval Fantasy',bg:'#1f1a2e',panel:'#2f2850',accent:'#f5b83d',classes:['Fighter','Wizard','Rogue','Cleric','Ranger','Paladin'],hooks:['A dragon has been seen circling the old keep.','The king\'s crown has vanished and the tavern is full of suspects.','A map in a dead adventurer\'s pocket points to a lost dwarven vault.']},
+spongebob:{n:'🧽 Bikini Bottom',bg:'#0b4f7a',panel:'#1478a8',accent:'#ffe43a',classes:['Fry Cook','Karate Squirrel','Jellyfish Hunter','Grumpy Cashier','Starfish Slacker','Plankton Schemer'],hooks:['The secret formula is missing and everyone blames Plankton.','A mysterious fog rolls in and the Flying Dutchman wants a favor.','The Krusty Krab is hosting a talent show with a very strange prize.']},
+adventure:{n:'🗡️ Land of Ooo',bg:'#2a6b3a',panel:'#3f8f55',accent:'#ffd24d',classes:['Hero Adventurer','Magic Dog','Vampire Rocker','Candy Knight','Ice Wizard','Wild Magic Kid'],hooks:['The Candy Kingdom has been turned into a giant sandwich.','A strange comet brings a mathematical monster to Ooo.','The Ice Kingdom is stealing all the music in the land.']},
+modern:{n:'🏙️ Modern Day',bg:'#222831',panel:'#393e46',accent:'#00adb5',classes:['Detective','Hacker','Street Medic','Journalist','Ex-Soldier','Rich Eccentric'],hooks:['A blackout hits the city and something is moving in the subway.','A stranger leaves a locked briefcase and a phone number.','Your small town\'s annual festival hides a decades-old secret.']},
+cyberpunk:{n:'🌆 Cyberpunk',bg:'#12001f',panel:'#2b0a4a',accent:'#ff2bd6',classes:['Netrunner','Street Samurai','Fixer','Techie','Corp Defector','Cyborg Medic'],hooks:['A corp AI has gone rogue and is hiring mercenaries.','A heist on a skyscraper vault goes sideways.','Your implants started receiving a message from a dead friend.']},
+pirates:{n:'🏴‍☠️ Pirate Seas',bg:'#0d2b3e',panel:'#16465f',accent:'#e8c07d',classes:['Captain','Quartermaster','Cannoneer','Sea Witch','Navigator','Stowaway'],hooks:['A ghost ship appears with your captain\'s name on its hull.','A kraken guards a treasure island.','The Navy offers a pardon for one impossible job.']},
+western:{n:'🤠 Wild West',bg:'#3b2415',panel:'#5c3a22',accent:'#e9a14a',classes:['Gunslinger','Sheriff','Outlaw','Preacher','Prospector','Medicine Man'],hooks:['A train carrying gold vanishes from the tracks.','A ghost town comes alive every full moon.','A duel at high noon has a supernatural twist.']},
+zombie:{n:'🧟 Apocalypse',bg:'#1a1f18',panel:'#2d3a29',accent:'#9be564',classes:['Scavenger','Medic','Mechanic','Scout','Survivor Leader','Ex-Chef'],hooks:['A radio signal promises a safe zone 100 miles away.','Supplies are low and a locked bunker lies ahead.','A stranger in your group has been bitten and hides it.']},
+space:{n:'🚀 Space Opera',bg:'#05061a',panel:'#16194a',accent:'#6ec8ff',classes:['Pilot','Engineer','Psychic','Bounty Hunter','Android','Diplomat'],hooks:['Your ship picks up a distress call from a long-lost fleet.','A trade deal at a space station is a trap.','An ancient alien artifact starts whispering.']},
+superhero:{n:'🦸 Superheroes',bg:'#1a1a40',panel:'#2d2d7a',accent:'#ff4d4d',classes:['Speedster','Brawler','Mastermind','Mystic','Gadgeteer','Shapeshifter'],hooks:['A villain gives the city 24 hours to unmask a hero.','A meteor gives powers to ordinary people, including a rival.','Your team is framed for a bank robbery.']}
+};
+let ws,myId,state=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+Object.entries(THEMES).forEach(([k,t])=>$('theme').add(new Option(t.n,k)));
+function connect(first){
+  const url=(location.protocol==='https:'?'wss://':'ws://')+location.host;
+  ws=new WebSocket(url);ws.onopen=()=>ws.send(JSON.stringify(first));
+  ws.onmessage=e=>{const m=JSON.parse(e.data);
+    if(m.type==='error')$('err').textContent=m.message;
+    if(m.type==='joined'){myId=m.id;$('lobby').style.display='none';$('game').style.display='block';}
+    if(m.type==='state'){state=m.state;render();}};
+  ws.onclose=()=>{if(state)alert('Disconnected. Refresh to rejoin.');};
+}
+const create=()=>connect({type:'create',name:$('name').value});
+const join=()=>connect({type:'join',name:$('name').value,code:$('code').value});
+const send=o=>ws.send(JSON.stringify(o));
+const me=()=>state.players.find(p=>p.id===myId);
+const hook=()=>{const h=THEMES[state.theme].hooks;return h[Math.floor(Math.random()*h.length)];};
+function setTheme(){send({type:'theme',theme:$('theme').value});}
+function chatSend(){if($('chat').value.trim()){send({type:'chat',text:$('chat').value});$('chat').value='';}}
+function rollDice(){send({type:'roll',count:+$('cnt').value,sides:+$('sides').value,mod:+$('mod').value});}
+function saveSheet(){const s={};['cls','hp','maxhp','ac','str','dex','con','int','wis','cha','notes'].forEach(k=>s[k]=$('f_'+k).value);send({type:'sheet',sheet:s});}
+let sheetBuilt=false;
+function render(){
+  const t=THEMES[state.theme],r=document.documentElement.style;
+  r.setProperty('--bg',t.bg);r.setProperty('--panel',t.panel);r.setProperty('--accent',t.accent);
+  const dm=me().role==='dm';
+  $('rcode').textContent=state.code;$('theme').value=state.theme;$('theme').disabled=!dm;
+  $('themeinfo').innerHTML='Suggested classes: '+t.classes.map(esc).join(', ');
+  $('scene').textContent=state.scene;$('dmtools').style.display=dm?'block':'none';
+  $('sheetPanel').style.display=dm?'none':'block';
+  const lg=$('log'),atBottom=lg.scrollTop+lg.clientHeight>=lg.scrollHeight-30;
+  lg.innerHTML=state.log.map(l=>`<div class="${l.kind}">${esc(l.text)}</div>`).join('');
+  if(atBottom)lg.scrollTop=lg.scrollHeight;
+  $('party').innerHTML=state.players.map(p=>{
+    if(p.role==='dm')return `<div class="pc"><b>${esc(p.name)}</b> 👑 Dungeon Master</div>`;
+    const s=p.sheet;
+    return `<div class="pc"><b>${esc(p.name)}</b> — ${esc(s.cls||'no class')}<br>HP ${s.hp}/${s.maxhp} · AC ${s.ac}<br>STR ${s.str} DEX ${s.dex} CON ${s.con} INT ${s.int} WIS ${s.wis} CHA ${s.cha}`+
+    (dm?`<br>`+[-5,-1,1,5].map(d=>`<button onclick="send({type:'hp',id:'${p.id}',hp:${s.hp+d}})">${d>0?'+':''}${d}</button>`).join(' '):'')+`</div>`;}).join('');
+  if(!dm&&!sheetBuilt){
+    const s=me().sheet;
+    $('sheet').innerHTML=`<input id="f_cls" list="cl" placeholder="Class / role" value="${esc(s.cls)}"><datalist id="cl" ></datalist>
+    <div class="stats">`+['hp','maxhp','ac','str','dex','con','int','wis','cha'].map(k=>`<label>${k.toUpperCase()}<input type="number" id="f_${k}" value="${s[k]}"></label>`).join('')+`</div>
+    <textarea id="f_notes" rows="3" placeholder="Notes, inventory...">${esc(s.notes)}</textarea>`;
+    sheetBuilt=true;
+  }
+  if(!dm&&sheetBuilt){const s=me().sheet,f=$('f_hp');if(f&&document.activeElement!==f)f.value=s.hp;}
+  if(!dm&&$('cl'))$('cl').innerHTML=t.classes.map(c=>`<option value="${esc(c)}">`).join('');
+}
+</script></body></html>
